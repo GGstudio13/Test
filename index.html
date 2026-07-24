@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tap Battle Online</title>
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050005;color:#fff;font-family:'Trebuchet MS',sans-serif;
+  min-height:100vh;display:flex;flex-direction:column;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;
+  overflow:hidden}
+.screen{flex:1;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:12px}
+.screen.active{display:flex}
+input{background:#0d0015;border:2px solid #ffffff22;border-radius:10px;padding:12px 16px;
+  color:#fff;font-size:18px;font-weight:700;text-align:center;outline:none;width:80%;max-width:280px}
+input:focus{border-color:#ff0050}
+.btn{border:none;border-radius:12px;padding:14px 32px;font-size:18px;font-weight:900;
+  letter-spacing:3px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .1s}
+.btn:active{transform:scale(.95)}
+.btn-primary{background:linear-gradient(135deg,#ff0050,#ff6600);color:#fff;
+  box-shadow:0 4px 20px #ff005044}
+.btn-secondary{background:#0d0015;color:#ff6600;box-shadow:inset 0 0 0 2px #ff660044}
+.btn-small{padding:10px 20px;font-size:14px;letter-spacing:2px}
+.code-display{font-size:48px;font-weight:900;letter-spacing:12px;color:#ffd700;
+  text-shadow:0 0 30px #ffd70066;margin:8px 0}
+.label{font-size:10px;color:#ffffff33;letter-spacing:4px;font-weight:700}
+.title{font-size:32px;font-weight:900;letter-spacing:3px;
+  background:linear-gradient(135deg,#ff0050,#ff6600,#00d4ff,#39ff14);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.subtitle{font-size:11px;color:#ffffff44;letter-spacing:4px}
+.status{font-size:14px;color:#ff6600;text-align:center}
+.error{color:#ff0050;font-size:13px;text-align:center;padding:8px;
+  background:#ff005011;border-radius:8px;border:1px solid #ff005033}
+.diff-row{display:flex;gap:4px;width:80%;max-width:280px}
+.diff-btn{flex:1;padding:9px 2px;border:none;border-radius:8px;background:#0d0015;
+  color:#444;font-size:10px;font-weight:800;cursor:pointer;text-transform:uppercase;
+  box-shadow:inset 0 0 0 1px #ffffff0a;transition:all .15s;-webkit-tap-highlight-color:transparent}
+.diff-btn.active{box-shadow:0 0 12px var(--dc) 22,inset 0 0 0 1.5px var(--dc)}
+#game-screen{padding:0;gap:0}
+.score-bar{width:100%;padding:2px 8px;font-size:10px;font-weight:800;
+  background:rgba(0,0,0,.5);display:flex;justify-content:center;gap:8px;align-items:center}
+.hp-bar-wrap{display:flex;align-items:center;gap:5px;padding:4px 10px;width:100%;
+  background:rgba(0,0,0,.8);border-top:1px solid #ff005033;border-bottom:1px solid #00d4ff33}
+.hp-bar{flex:1;height:10px;background:#111;border-radius:5px;overflow:hidden;position:relative}
+.hp-fill{position:absolute;left:0;top:0;height:100%;border-radius:5px;transition:width .1s}
+.hp-mid{position:absolute;left:50%;top:-1px;bottom:-1px;width:2px;background:#ffd700;
+  transform:translateX(-50%);z-index:2}
+.arrow-btn{width:72px;height:50px;border:2px solid;border-radius:10px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  -webkit-tap-highlight-color:transparent;transition:transform .04s}
+.arrow-btn:active{transform:scale(1.12)!important}
+.btn-row{display:flex;gap:5px;padding:4px 8px;justify-content:center;background:rgba(0,0,0,.6)}
+canvas{flex:1;width:100%;display:block}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+</style>
+</head>
+<body>
+
+<!-- ═══ HOME ═══ -->
+<div id="home-screen" class="screen active">
+  <div class="title">TAP BATTLE</div>
+  <div class="subtitle">ONLINE MULTIPLAYER</div>
+  <div style="display:flex;gap:20px;font-size:36px;margin:10px 0">
+    <span style="animation:float 1.5s ease-in-out infinite">👹</span>
+    <span style="font-size:16px;color:#ffd700;align-self:center;font-weight:900">VS</span>
+    <span style="animation:float 1.5s ease-in-out infinite .4s">💀</span>
+  </div>
+  <input id="name-input" placeholder="Your name..." maxlength="8">
+  <button class="btn btn-primary" onclick="createRoom()">CREATE ROOM</button>
+  <button class="btn btn-secondary" onclick="showJoin()">JOIN ROOM</button>
+  <div id="home-error" class="error" style="display:none"></div>
+</div>
+
+<!-- ═══ JOIN ═══ -->
+<div id="join-screen" class="screen">
+  <div class="title" style="font-size:24px">JOIN ROOM</div>
+  <input id="code-input" placeholder="Room code..." maxlength="4" style="text-transform:uppercase;font-size:28px;letter-spacing:8px">
+  <button class="btn btn-primary" onclick="joinRoom()">JOIN</button>
+  <button class="btn btn-secondary btn-small" onclick="showScreen('home-screen')">BACK</button>
+  <div id="join-error" class="error" style="display:none"></div>
+</div>
+
+<!-- ═══ LOBBY ═══ -->
+<div id="lobby-screen" class="screen">
+  <div class="label">ROOM CODE</div>
+  <div class="code-display" id="lobby-code">----</div>
+  <div class="label">SHARE THIS CODE WITH YOUR FRIEND</div>
+  <div id="lobby-players" class="status" style="margin:12px 0"></div>
+  <div class="label" style="margin-top:8px">DIFFICULTY</div>
+  <div class="diff-row" id="diff-row"></div>
+  <button class="btn btn-primary" id="ready-btn" onclick="setReady()" style="margin-top:8px">READY!</button>
+  <div id="lobby-status" class="status"></div>
+</div>
+
+<!-- ═══ COUNTDOWN ═══ -->
+<div id="cd-screen" class="screen">
+  <div id="cd-text" style="font-size:100px;font-weight:900;text-shadow:0 0 40px #ff005088">3</div>
+  <div id="cd-sub" style="font-size:12px;color:#666;letter-spacing:3px"></div>
+</div>
+
+<!-- ═══ GAME ═══ -->
+<div id="game-screen" class="screen">
+  <div class="score-bar" id="opp-bar" style="color:#00d4ff">
+    <span id="opp-name">Opponent</span>: <span id="opp-score">0</span>
+    <span id="opp-combo" style="color:#ffd700;display:none"></span>
+    <span id="opp-judg" style="font-weight:900;display:none"></span>
+  </div>
+  <canvas id="game-canvas"></canvas>
+  <div class="btn-row" id="btn-row"></div>
+  <div class="score-bar" style="color:#ff0050">
+    <span>👹 <span id="my-name">You</span>: <span id="my-score">0</span></span>
+    <span id="my-combo" style="color:#ffd700;display:none"></span>
+    <span id="my-judg" style="font-weight:900;display:none"></span>
+  </div>
+  <div class="hp-bar-wrap">
+    <span style="font-size:11px;font-weight:900;color:#ff0050" id="hp-name1">P1</span>
+    <div class="hp-bar">
+      <div class="hp-fill" id="hp-fill" style="width:50%;background:#39ff14"></div>
+      <div class="hp-mid"></div>
+    </div>
+    <span style="font-size:11px;font-weight:900;color:#00d4ff" id="hp-name2">P2</span>
+  </div>
+</div>
+
+<!-- ═══ RESULTS ═══ -->
+<div id="result-screen" class="screen">
+  <div style="font-size:48px" id="winner-emoji">👑</div>
+  <div class="label">WINNER</div>
+  <div id="winner-name" style="font-size:32px;font-weight:900;text-shadow:0 0 20px #ff005088"></div>
+  <div style="display:flex;gap:12px;width:85%;max-width:300px" id="result-cards"></div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="btn btn-primary btn-small" onclick="rematch()">REMATCH</button>
+    <button class="btn btn-secondary btn-small" onclick="goHome()">MENU</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════
+// SOCKET + STATE
+// ═══════════════════════════════════
+const socket = io();
+const COLORS = ["#ff0050","#00d4ff","#39ff14","#ff6600"];
+const SCROLL_MS = 1100;
+const HIT_OK = 110, HIT_GOOD = 70, HIT_PERFECT = 35;
+const MISS_HP = 3, MISS_PTS = 150;
+const DEF_BPM = 185;
+
+let myName = "", roomCode = "", isHost = false, difficulty = "monster";
+let chart = [], hp = 50, score = 0, combo = 0, maxCombo = 0;
+let gameStart = 0, gameNow = 0, songMs = 34000, done = false;
+let particles = [], hitFlash = {l:-1,t:0}, shake = 0;
+let judg = "", milestone = "", msTime = 0;
+let oppScore = 0, oppCombo = 0, oppName = "Opponent";
+let rafId = 0, canvas, ctx;
+
+// Audio context for Tone.js-like sounds
+let audioCtx = null, musicPlaying = false;
+
+// ═══════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+function showError(elId, msg) {
+  const el = document.getElementById(elId);
+  el.textContent = msg; el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 3000);
+}
+
+// ═══════════════════════════════════
+// ROOM MANAGEMENT
+// ═══════════════════════════════════
+function createRoom() {
+  myName = document.getElementById('name-input').value.trim();
+  if (!myName) return showError('home-error','Enter your name!');
+  isHost = true;
+  socket.emit('create', myName);
+}
+function showJoin() {
+  myName = document.getElementById('name-input').value.trim();
+  if (!myName) return showError('home-error','Enter your name first!');
+  showScreen('join-screen');
+}
+function joinRoom() {
+  const code = document.getElementById('code-input').value.trim().toUpperCase();
+  if (code.length !== 4) return showError('join-error','Enter 4-letter code!');
+  socket.emit('join', { code, name: myName });
+}
+
+socket.on('created', ({ code }) => {
+  roomCode = code;
+  document.getElementById('lobby-code').textContent = code;
+  setupLobby();
+  showScreen('lobby-screen');
+});
+socket.on('err', (msg) => {
+  showError('join-error', msg);
+  showError('home-error', msg);
+});
+socket.on('lobby', ({ names }) => {
+  roomCode = roomCode || document.getElementById('code-input').value.trim().toUpperCase();
+  document.getElementById('lobby-code').textContent = roomCode;
+  oppName = names.find(n => n !== myName) || "Waiting...";
+  document.getElementById('lobby-players').innerHTML =
+    `<span style="color:#ff0050">👹 ${names[0]}</span> vs <span style="color:#00d4ff">💀 ${names[1] || '...'}</span>`;
+  setupLobby();
+  showScreen('lobby-screen');
+});
+
+function setupLobby() {
+  const row = document.getElementById('diff-row');
+  row.innerHTML = '';
+  ["easy","normal","hard","monster"].forEach(d => {
+    const colors = {easy:"#39ff14",normal:"#00d4ff",hard:"#ff6600",monster:"#ff0050"};
+    const labels = {easy:"Easy",normal:"Normal",hard:"Hard",monster:"Monster ☠"};
+    const btn = document.createElement('button');
+    btn.className = `diff-btn ${d === difficulty ? 'active' : ''}`;
+    btn.textContent = labels[d];
+    btn.style.setProperty('--dc', colors[d]);
+    btn.style.color = d === difficulty ? colors[d] : '#444';
+    btn.style.background = d === difficulty ? colors[d]+'22' : '#0d0015';
+    if (d === difficulty) btn.style.boxShadow = `0 0 12px ${colors[d]}22, inset 0 0 0 1.5px ${colors[d]}66`;
+    btn.onclick = () => {
+      difficulty = d;
+      setupLobby();
+      if (isHost) socket.emit('settings', { difficulty });
+    };
+    row.appendChild(btn);
+  });
+}
+
+socket.on('gameSettings', (s) => { difficulty = s.difficulty; setupLobby(); });
+
+function setReady() {
+  document.getElementById('ready-btn').textContent = "WAITING...";
+  document.getElementById('ready-btn').style.opacity = "0.5";
+  document.getElementById('lobby-status').textContent = "Waiting for other player...";
+  socket.emit('ready');
+}
+
+// ═══════════════════════════════════
+// COUNTDOWN & START
+// ═══════════════════════════════════
+socket.on('countdown', () => {
+  showScreen('cd-screen');
+  let c = 3;
+  document.getElementById('cd-sub').textContent = `${difficulty.toUpperCase()} MODE`;
+  const tick = () => {
+    document.getElementById('cd-text').textContent = c === 0 ? "GO!" : c;
+    document.getElementById('cd-text').style.color = c === 0 ? "#ffd700" : "#fff";
+    if (c > 0) { c--; setTimeout(tick, 800); }
+  };
+  tick();
+});
+
+socket.on('go', () => {
+  initGame();
+  showScreen('game-screen');
+  startGameLoop();
+});
+
+// ═══════════════════════════════════
+// CHART GENERATION
+// ═══════════════════════════════════
+function mkRng(s){return()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff}}
+function makeChart(seed) {
+  const r = mkRng(seed); const B = 60000/DEF_BPM; const notes = [];
+  let t = B*3, prev = -1;
+  while (t < 34000 - B*2) {
+    const sec = Math.floor(t/(B*16))%4;
+    if (sec===0||sec===2) {
+      let l; do{l=Math.floor(r()*4)}while(l===prev&&r()>0.5);
+      notes.push({t:Math.round(t),lane:l,st:0}); prev=l;
+      if(r()<0.25){let l2;do{l2=Math.floor(r()*4)}while(l2===l);notes.push({t:Math.round(t),lane:l2,st:0})}
+      t+=r()<0.4?B*0.25:r()<0.75?B*0.5:B*0.375;
+    } else if(sec===1) {
+      const jl=Math.floor(r()*4);
+      for(let j=0;j<4;j++){notes.push({t:Math.round(t),lane:jl,st:0});t+=B*0.25}
+      for(let b=0;b<4;b++){notes.push({t:Math.round(t),lane:b,st:0});t+=B*0.25}
+    } else {
+      const nl=r()<0.3?3:r()<0.6?2:1;const used=new Set();
+      for(let n=0;n<nl;n++){let l;do{l=Math.floor(r()*4)}while(used.has(l));used.add(l);notes.push({t:Math.round(t),lane:l,st:0})}
+      t+=r()<0.5?B*0.25:B*0.5;
+    }
+  }
+  return notes;
+}
+
+// ═══════════════════════════════════
+// SIMPLE MUSIC (Web Audio API)
+// ═══════════════════════════════════
+function playMusic() {
+  try {
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    const bSec = 60/DEF_BPM;
+    const melody = ["D#4","F4","G4","G#4","G4","F4","D#4","C4","D#4","F4","G#4","G4","F4","D#4","F4","G4"];
+    const noteFreqs = {"C4":261.6,"D#4":311.1,"F4":349.2,"G4":392,"G#4":415.3,"A#4":466.2};
+    let i = 0;
+    function playNote() {
+      if (!musicPlaying) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.value = noteFreqs[melody[i % melody.length]] || 300;
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + bSec * 0.4);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + bSec * 0.5);
+      i++;
+      setTimeout(playNote, bSec * 500);
+    }
+    // Kick
+    function playKick() {
+      if (!musicPlaying) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+      setTimeout(playKick, bSec * 1000);
+    }
+    musicPlaying = true;
+    playNote();
+    playKick();
+  } catch(e) { console.log("Audio error:", e); }
+}
+function stopMusic() { musicPlaying = false; if(audioCtx){try{audioCtx.close()}catch(e){}} }
+
+// ═══════════════════════════════════
+// GAME INIT
+// ═══════════════════════════════════
+function initGame() {
+  // Both players get same chart (same seed)
+  chart = makeChart(42);
+  hp = 50; score = 0; combo = 0; maxCombo = 0;
+  oppScore = 0; oppCombo = 0;
+  done = false; particles = []; hitFlash = {l:-1,t:0}; shake = 0;
+  judg = ""; milestone = ""; msTime = 0;
+  songMs = 34000;
+
+  // Setup UI
+  document.getElementById('my-name').textContent = myName;
+  document.getElementById('opp-name').textContent = oppName;
+  document.getElementById('hp-name1').textContent = myName.slice(0,5);
+  document.getElementById('hp-name2').textContent = oppName.slice(0,5);
+
+  canvas = document.getElementById('game-canvas');
+  ctx = canvas.getContext('2d');
+
+  // Arrow buttons
+  const row = document.getElementById('btn-row');
+  row.innerHTML = '';
+  [0,1,2,3].forEach(lane => {
+    const btn = document.createElement('button');
+    btn.className = 'arrow-btn';
+    btn.id = `abtn-${lane}`;
+    btn.style.borderColor = COLORS[lane]+'44';
+    btn.style.background = 'rgba(10,0,20,0.9)';
+    btn.innerHTML = `<div style="width:26px;height:26px;transform:rotate(${[270,180,0,90][lane]}deg)">
+      <div style="width:100%;height:100%;clip-path:polygon(50% 0%,0% 45%,30% 45%,30% 100%,70% 100%,70% 45%,100% 45%);background:${COLORS[lane]}"></div></div>`;
+    btn.onpointerdown = (e) => { e.preventDefault(); tapLane(lane); };
+    row.appendChild(btn);
+  });
+
+  playMusic();
+}
+
+// ═══════════════════════════════════
+// CANVAS DRAWING
+// ═══════════════════════════════════
+function drawArrow(cx, cy, lane, size, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  ctx.rotate([270,180,0,90][lane] * Math.PI/180);
+  const h=size, w=size;
+  ctx.beginPath();
+  ctx.moveTo(0,-h*.48); ctx.lineTo(-w*.48,h*.02); ctx.lineTo(-w*.18,h*.02);
+  ctx.lineTo(-w*.18,h*.48); ctx.lineTo(w*.18,h*.48); ctx.lineTo(w*.18,h*.02); ctx.lineTo(w*.48,h*.02);
+  ctx.closePath();
+  ctx.fillStyle = COLORS[lane];
+  ctx.shadowColor = COLORS[lane]; ctx.shadowBlur = 6;
+  ctx.fill(); ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function renderGame() {
+  const rect = canvas.getBoundingClientRect();
+  const rw = Math.floor(rect.width), rh = Math.floor(rect.height);
+  if (rw<10||rh<10) return;
+  if (canvas.width!==rw||canvas.height!==rh) { canvas.width=rw; canvas.height=rh; }
+  ctx.clearRect(0,0,rw,rh);
+  const W=rw, H=rh, laneW=W/4;
+
+  // Combo glow
+  if (combo>10) {
+    const g = ctx.createRadialGradient(W/2,H,0,W/2,H,W);
+    g.addColorStop(0,`rgba(255,0,80,${Math.min(.15,(combo-10)*.003)})`);
+    g.addColorStop(1,"transparent");
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  }
+
+  // Hit flash
+  if (hitFlash.l>=0) {
+    const age = gameNow - hitFlash.t;
+    if (age<250) {
+      const a = (1-age/250)*.7, r = 20+age*.3;
+      const fx = laneW*hitFlash.l+laneW/2;
+      const g2 = ctx.createRadialGradient(fx,H,0,fx,H,r);
+      g2.addColorStop(0,COLORS[hitFlash.l]); g2.addColorStop(1,"transparent");
+      ctx.globalAlpha=a; ctx.fillStyle=g2; ctx.fillRect(fx-r,H-r,r*2,r);
+      ctx.fillStyle="#fff"; ctx.shadowColor=COLORS[hitFlash.l]; ctx.shadowBlur=20;
+      ctx.beginPath(); ctx.arc(fx,H,4*(1-age/250),0,Math.PI*2); ctx.fill();
+      ctx.shadowBlur=0; ctx.globalAlpha=1;
+    }
+  }
+
+  // Ghost + hit zone
+  for(let l=0;l<4;l++){
+    const x=laneW*l+laneW/2;
+    ctx.fillStyle=COLORS[l]+"44";
+    ctx.fillRect(laneW*l,H-3,laneW,3);
+    drawArrow(x,H-20,l,26,.1);
+  }
+  ctx.strokeStyle="#ffffff08";
+  for(let l=1;l<4;l++){ctx.beginPath();ctx.moveTo(laneW*l,0);ctx.lineTo(laneW*l,H);ctx.stroke()}
+
+  // Notes
+  for(const n of chart){
+    if(n.st===1) continue;
+    const rel=n.t-gameNow;
+    if(rel>SCROLL_MS||rel<-200) continue;
+    const prog=1-rel/SCROLL_MS;
+    const y=prog*H, x=laneW*n.lane+laneW/2;
+    if(n.st===4){ctx.save();ctx.globalAlpha=.12;ctx.translate(x,y);ctx.rotate([270,180,0,90][n.lane]*Math.PI/180);
+      const s=24;ctx.beginPath();ctx.moveTo(0,-s*.48);ctx.lineTo(-s*.48,s*.02);ctx.lineTo(-s*.18,s*.02);
+      ctx.lineTo(-s*.18,s*.48);ctx.lineTo(s*.18,s*.48);ctx.lineTo(s*.18,s*.02);ctx.lineTo(s*.48,s*.02);
+      ctx.closePath();ctx.fillStyle="#440000";ctx.fill();ctx.restore();
+    } else {
+      const sc=prog>.85?1+(prog-.85)*1.5:1;
+      drawArrow(x,y,n.lane,30*sc,Math.min(1,prog*1.3));
+    }
+  }
+
+  // Particles
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i]; p.x+=p.vx; p.y+=p.vy; p.vy+=.12; p.life-=p.decay;
+    if(p.life<=0){particles.splice(i,1);continue}
+    ctx.save(); ctx.globalAlpha=p.life*.9; ctx.fillStyle=p.color;
+    ctx.shadowColor=p.color; ctx.shadowBlur=p.life*8;
+    if(p.type==="star"){ctx.translate(p.x,p.y);ctx.rotate(p.life*6);const sz=p.size*p.life;
+      ctx.beginPath();for(let s=0;s<5;s++){const a=(s*72-90)*Math.PI/180,a2=((s*72)+36-90)*Math.PI/180;
+      ctx.lineTo(Math.cos(a)*sz,Math.sin(a)*sz);ctx.lineTo(Math.cos(a2)*sz*.4,Math.sin(a2)*sz*.4)}
+      ctx.closePath();ctx.fill();
+    } else {ctx.beginPath();ctx.arc(p.x,p.y,p.size*p.life,0,Math.PI*2);ctx.fill()}
+    ctx.restore();
+  }
+
+  // ═══ BIG JUDGMENT + COMBO TEXT ═══
+  const midX=W/2, midY=H*.4;
+  if(judg){
+    ctx.save(); ctx.textAlign="center"; ctx.textBaseline="middle";
+    if(judg==="SICK!!"){ctx.font='900 36px "Trebuchet MS"';ctx.shadowColor="#ffd700";ctx.shadowBlur=25;ctx.fillStyle="#ffd700";ctx.fillText("SICK!!",midX,midY-20);ctx.shadowBlur=40;ctx.globalAlpha=.5;ctx.fillText("SICK!!",midX,midY-20)}
+    else if(judg==="GOOD!"){ctx.font='900 28px "Trebuchet MS"';ctx.shadowColor="#39ff14";ctx.shadowBlur=15;ctx.fillStyle="#39ff14";ctx.fillText("GOOD!",midX,midY-18)}
+    else{ctx.font='800 22px "Trebuchet MS"';ctx.fillStyle="#666";ctx.fillText("OK",midX,midY-16)}
+    ctx.restore();
+  }
+  if(combo>2){
+    ctx.save(); ctx.textAlign="center"; ctx.textBaseline="middle";
+    const sz=combo>50?52:combo>25?44:combo>10?36:28;
+    const col=combo>50?"#ff0050":combo>25?"#ffd700":combo>10?"#ff6600":"#ffffff88";
+    ctx.font=`900 ${sz}px "Trebuchet MS"`;ctx.shadowColor=col;ctx.shadowBlur=combo>10?20:0;
+    ctx.fillStyle=col;ctx.fillText(combo+"x",midX,midY+16);
+    if(combo>5){ctx.font='700 11px "Trebuchet MS"';ctx.shadowBlur=0;ctx.globalAlpha=.6;ctx.fillText("COMBO",midX,midY+16+sz*.45)}
+    if(combo>10){ctx.font=`${combo>50?24:18}px sans-serif`;ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.fillText("🔥",midX-sz*.7,midY+12);ctx.fillText("🔥",midX+sz*.7,midY+12)}
+    ctx.restore();
+  }
+  if(milestone&&gameNow-msTime<1500){
+    const age=gameNow-msTime;const a=age<200?age/200:age>1200?1-(age-1200)/300:1;
+    ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.globalAlpha=a;
+    ctx.font='900 20px "Trebuchet MS"';ctx.shadowColor="#ffd700";ctx.shadowBlur=20;
+    ctx.fillStyle="#ffd700";ctx.fillText(milestone,midX,midY-50);ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════
+// GAME LOOP
+// ═══════════════════════════════════
+function startGameLoop() {
+  gameStart = performance.now();
+  function loop() {
+    gameNow = performance.now() - gameStart;
+    // Miss check
+    for(const n of chart){
+      if(n.st===0&&gameNow>n.t+HIT_OK+40){
+        n.st=4; hp=Math.max(0,hp-MISS_HP); combo=0; score=Math.max(0,score-MISS_PTS);
+      }
+    }
+    if(shake>0) shake*=.85;
+    canvas.style.transform = shake>.5?`translate(${(Math.random()-.5)*shake}px,${(Math.random()-.5)*shake}px)`:'none';
+
+    renderGame();
+    updateUI();
+    // Send score to opponent
+    socket.emit('update',{score,combo,hp});
+
+    if(gameNow<songMs&&!done) rafId=requestAnimationFrame(loop);
+    else if(!done){ done=true; stopMusic(); socket.emit('finished',{score}); }
+  }
+  rafId=requestAnimationFrame(loop);
+}
+
+function updateUI(){
+  document.getElementById('my-score').textContent=score;
+  document.getElementById('opp-score').textContent=oppScore;
+  const mc=document.getElementById('my-combo');
+  if(combo>4){mc.style.display='inline';mc.textContent=combo+'x🔥'}else mc.style.display='none';
+  const oc=document.getElementById('opp-combo');
+  if(oppCombo>4){oc.style.display='inline';oc.textContent=oppCombo+'x'}else oc.style.display='none';
+  const hf=document.getElementById('hp-fill');
+  hf.style.width=hp+'%';
+  hf.style.background=hp>70?'#39ff14':hp>40?'#ff6600':'#ff0050';
+}
+
+// ═══════════════════════════════════
+// TAP HANDLER
+// ═══════════════════════════════════
+function tapLane(lane) {
+  let best=null,bd=Infinity;
+  for(const n of chart){
+    if(n.st!==0||n.lane!==lane) continue;
+    const d=Math.abs(gameNow-n.t);
+    if(d<bd){bd=d;best=n}
+  }
+  if(!best||bd>HIT_OK) return;
+  let lbl,pts,hd;
+  if(bd<=HIT_PERFECT){lbl="SICK!!";pts=400;hd=2}
+  else if(bd<=HIT_GOOD){lbl="GOOD!";pts=200;hd=1}
+  else{lbl="OK";pts=50;hd=.5}
+  best.st=1;
+
+  // Particles
+  const W=canvas.width,laneW=W/4,cx=laneW*lane+laneW/2,cy=canvas.height;
+  const count=lbl==="SICK!!"?16:lbl==="GOOD!"?10:5;
+  for(let i=0;i<count;i++){
+    const angle=Math.PI*2*i/count+Math.random()*.5;
+    const speed=2+Math.random()*(lbl==="SICK!!"?6:4);
+    particles.push({x:cx,y:cy,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-3,
+      life:1,decay:.015+Math.random()*.015,size:lbl==="SICK!!"?3+Math.random()*5:2+Math.random()*3,
+      color:lbl==="SICK!!"?(Math.random()>.5?"#ffd700":COLORS[lane]):COLORS[lane],
+      type:lbl==="SICK!!"&&Math.random()>.5?"star":"circle"});
+  }
+  hitFlash={l:lane,t:gameNow};
+  if(lbl==="SICK!!") shake=Math.min(6,1+combo*.1);
+
+  score+=pts; combo++; maxCombo=Math.max(maxCombo,combo);
+  hp=Math.min(100,hp+hd); judg=lbl;
+  setTimeout(()=>{judg=""},280);
+
+  // Flash button
+  const btn=document.getElementById(`abtn-${lane}`);
+  if(btn){btn.style.borderColor="#fff";btn.style.background=COLORS[lane]+"55";btn.style.transform="scale(1.12)";
+    setTimeout(()=>{btn.style.borderColor=COLORS[lane]+"44";btn.style.background="rgba(10,0,20,0.9)";btn.style.transform="scale(1)"},80)}
+
+  // Milestones
+  const ms=[[300,"GG!! 🏆👑"],[200,"MONSTER!! 👹☠️"],[100,"GODLIKE!! 💥"],[75,"INSANE! 🔥"],[50,"LEGENDARY! ⚡"],[25,"UNSTOPPABLE! 💀"],[10,"ON FIRE! 🔥"]];
+  for(const[t,txt]of ms){if(combo===t){milestone=txt;msTime=gameNow;shake=Math.min(8,t/5);break}}
+
+  socket.emit('hit',{lane,judg:lbl,combo});
+}
+
+// ═══════════════════════════════════
+// OPPONENT UPDATES
+// ═══════════════════════════════════
+socket.on('opponentUpdate',(d)=>{oppScore=d.score;oppCombo=d.combo;
+  // Opponent's hits affect HP from their side
+  hp=Math.max(0,100-d.hp);
+});
+socket.on('opponentHit',(d)=>{
+  const oj=document.getElementById('opp-judg');
+  oj.style.display='inline'; oj.textContent=d.judg;
+  oj.style.color=d.judg==="SICK!!"?"#ffd700":d.judg==="GOOD!"?"#39ff14":"#666";
+  setTimeout(()=>oj.style.display='none',300);
+});
+
+// ═══════════════════════════════════
+// RESULTS
+// ═══════════════════════════════════
+socket.on('results',(data)=>{
+  cancelAnimationFrame(rafId); stopMusic();
+  const p = data.players;
+  const w = p[0].score >= p[1].score ? 0 : 1;
+  document.getElementById('winner-name').textContent = p[w].name;
+  document.getElementById('winner-name').style.color = w===0?"#ff0050":"#00d4ff";
+  document.getElementById('winner-emoji').textContent = "👑";
+
+  const cards = document.getElementById('result-cards');
+  cards.innerHTML = '';
+  p.forEach((pl,i) => {
+    const mx = pl.score > 0 ? (pl.score/(chart.length*400)) : 0;
+    const grade = mx>.95?"S+":mx>.85?"S":mx>.7?"A":mx>.5?"B":mx>.3?"C":"F";
+    const col = i===0?"#ff0050":"#00d4ff";
+    cards.innerHTML += `<div style="flex:1;background:#0a0008;border-radius:12px;padding:10px;
+      border:2px solid ${i===w?'#ffd700':col+'33'};text-align:center">
+      <div style="font-size:12px;font-weight:800;color:${col}">${pl.name}</div>
+      <div style="font-size:26px;font-weight:900;color:#ffd700;margin:2px 0">${grade}</div>
+      <div style="font-size:15px;font-weight:700">${pl.score}</div></div>`;
+  });
+  showScreen('result-screen');
+});
+
+socket.on('playerLeft',()=>{
+  cancelAnimationFrame(rafId); stopMusic();
+  alert('Opponent disconnected!');
+  showScreen('home-screen');
+});
+
+function rematch(){socket.emit('rematch')}
+function goHome(){location.reload()}
+</script>
+</body>
+</html>
